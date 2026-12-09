@@ -114,36 +114,43 @@ def chromosome_processor_fused_allisoforms(chrom, strand, headNode: GenomeMap.Ge
                 if edge in visited_edges:
                     continue
                 visited_edges.add(edge)
-                
+
+                # Graph edges run left->right in genomic coordinates; on the minus strand the right gene is 5'.
+                # Order the pair 5'->3' so the fused protein reads N->C and gene_1_len marks the junction.
+                if strand == "-":
+                    upNode, downNode = neighbor, currentNode
+                else:
+                    upNode, downNode = currentNode, neighbor
+
                 # Handling of longest isoform mode
                 if longest_only:
-                    current_node_isoforms = currentNode.get_longest_isoform()
-                    neighor_node_isoforms = neighbor.get_longest_isoform()
+                    up_node_isoforms = upNode.get_longest_isoform()
+                    down_node_isoforms = downNode.get_longest_isoform()
                 else:
-                    current_node_isoforms = currentNode.protein_isoforms.items()
-                    neighor_node_isoforms = neighbor.protein_isoforms.items()
+                    up_node_isoforms = upNode.protein_isoforms.items()
+                    down_node_isoforms = downNode.protein_isoforms.items()
 
                 # Create all possible isoform combinations (Cartesian product)
-                for isoformID1, isoformAA1 in current_node_isoforms:
-                    for isoformID2, isoformAA2 in neighor_node_isoforms:
+                for isoformID1, isoformAA1 in up_node_isoforms:
+                    for isoformID2, isoformAA2 in down_node_isoforms:
                         # Fuse IDs with underscore
                         fusedID = f"{isoformID1}_{isoformID2}"
                         # Concatenate protein sequences
                         fusedSequence = isoformAA1 + isoformAA2
                         # Concatenate descriptions (or use None if either is missing)
                         fusedDescription = None
-                        if currentNode.description and neighbor.description:
-                            fusedDescription = f"{currentNode.description} + {neighbor.description}"
+                        if upNode.description and downNode.description:
+                            fusedDescription = f"{upNode.description} + {downNode.description}"
 
                         # Store metadata
                         fused_metadata.append({
                             "fused_protein": fusedID,
                             "fused_product": fusedDescription if fusedDescription else f"{isoformID1} + {isoformID2}",
                             "fused_gene_len": len(fusedSequence),
-                            "gene_1": currentNode.gene_id,
+                            "gene_1": upNode.gene_id,
                             "product_1": isoformID1,
                             "gene_1_len": len(isoformAA1),
-                            "gene_2": neighbor.gene_id,
+                            "gene_2": downNode.gene_id,
                             "product_2": isoformID2,
                             "gene_2_len": len(isoformAA2)
                         })
@@ -586,9 +593,8 @@ def calculate_intron_lengths(df_fused, gff_file):
             if chrom1 == chrom2 and strand1 == strand2:
                 # Intron length is the gap between genes
                 # For + strand: gap = start2 - end1 - 1
-                # For - strand: gap = start1 - end2 - 1 (but genes are stored in opposite order)
-                # Since our algorithm processes genes in genomic order, we can use:
-                gap = start2 - end1 - 1
+                # For - strand: gap = start1 - end2 - 1 (gene_1 is the 5' gene, i.e. the right-hand one)
+                gap = (start1 - end2 - 1) if strand1 == "-" else (start2 - end1 - 1)
 
                 # Gap can be negative if genes overlap (which is valid in the graph)
                 # Set overlapping genes to have 0 intron length

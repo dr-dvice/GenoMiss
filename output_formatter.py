@@ -11,6 +11,7 @@ All outputs include documentation of the 10 AA overlap threshold used for filter
 
 import pandas as pd
 import os
+import sys
 from datetime import datetime
 try:
     from openpyxl import Workbook
@@ -119,6 +120,7 @@ def generate_summary_statistics(df_fused, df_control, organism_name):
         "total_fused_hits": len(df_fused),
         "total_control_hits": len(df_control),
         "overlap_threshold_aa": 10,  # Hardcoded threshold documented here
+        "command_line": " ".join(sys.argv),
     }
 
     if len(df_fused) > 0:
@@ -317,6 +319,8 @@ def create_main_workbook(df_fused, stats, scoring_info, output_path):
     ws_info.cell(7, 2, stats['total_control_hits'])
     ws_info.cell(8, 1, "Overlap Threshold (AA):")
     ws_info.cell(8, 2, stats['overlap_threshold_aa'])
+    ws_info.cell(9, 1, "Command Line:")
+    ws_info.cell(9, 2, stats['command_line'])
 
     if stats['total_fused_hits'] > 0:
         ws_info.cell(10, 1, "SCORE DISTRIBUTION").font = Font(bold=True)
@@ -572,6 +576,8 @@ def create_excel_workbook(df_fused, df_control, stats, scoring_info, output_path
     ws_info.cell(7, 2, stats['total_control_hits'])
     ws_info.cell(8, 1, "Overlap Threshold (AA):")
     ws_info.cell(8, 2, stats['overlap_threshold_aa'])
+    ws_info.cell(9, 1, "Command Line:")
+    ws_info.cell(9, 2, stats['command_line'])
 
     if stats['total_fused_hits'] > 0:
         ws_info.cell(10, 1, "SCORE DISTRIBUTION").font = Font(bold=True)
