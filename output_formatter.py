@@ -672,15 +672,6 @@ def generate_all_outputs(df_fused, df_control, organism_name, output_folder):
         header_text
     )
 
-    # High confidence hits
-    df_high = df_fused_organized[df_fused_organized["composite_score"] >= 70]
-    if len(df_high) > 0:
-        write_csv_with_header(
-            df_high,
-            os.path.join(output_folder, "high_confidence_hits.csv"),
-            header_text.replace("Total Fused Hits", f"High Confidence Hits (score ≥ 70)")
-        )
-
     # Control hits
     write_csv_with_header(
         df_control_organized,
@@ -719,7 +710,7 @@ def generate_all_outputs(df_fused, df_control, organism_name, output_folder):
     )
 
     print(f"Output generation complete. Files saved to: {output_folder}")
-    print(f"  - CSV: fused_hits.csv, high_confidence_hits.csv, control_hits.csv")
+    print(f"  - CSV: fused_hits.csv, control_hits.csv")
     print(f"  - TSV: fused_hits.tsv, control_hits.tsv")
     if EXCEL_AVAILABLE:
         print(f"  - Excel: misannotation_results.xlsx")

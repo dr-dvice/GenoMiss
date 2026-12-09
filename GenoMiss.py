@@ -846,6 +846,10 @@ if __name__ == "__main__":
                         help="Taxon ID of the organism. Use to filter self-hits during DIAMOND",
                         type=str,
                         default=None)
+    parser.add_argument('--min-score',
+                        help="Minimum composite score (0-100) for a fused hit to be reported in the final outputs. Default: 80",
+                        type=float,
+                        default=80)
 
     args = parser.parse_args()
 
@@ -982,6 +986,8 @@ if __name__ == "__main__":
         highest_composite_score = fused_hits_scored.groupby("fused_protein")["composite_score"].idxmax()
         fused_hits_scored_filtered = fused_hits_scored.loc[highest_composite_score].reset_index(drop=True)
         fused_hits_scored_filtered = fused_hits_scored_filtered.sort_values(by="composite_score", ascending=False).reset_index(drop=True)
+        fused_hits_scored_filtered = fused_hits_scored_filtered[fused_hits_scored_filtered["composite_score"] >= args.min_score].reset_index(drop=True)
+        print(f"{len(fused_hits_scored_filtered)} fused hits with composite score >= {args.min_score}")
 
         # Generate all output formats (CSV, TSV, Excel)
         print("Generating output files...")

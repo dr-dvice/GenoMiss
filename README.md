@@ -9,7 +9,7 @@ GenoMiss is a computational tool for detecting potential protein-coding gene mis
 
 ## Overview
 
-Our tool was built to detect gene misannotations in species where intron sizes can be greater than the cutoff value used by most aligners (500-600 KB), but it can also be used to detect misannotations in general. This tool aims to provide a list of potentially misannotated genes without requiring large computational resources. 
+Our tool was built to detect gene misannotations in species where intron sizes can be greater than the cutoff value used by most aligners (590-600 KB), but it can also be used to detect misannotations in general. This tool aims to provide a list of potentially misannotated genes without requiring large computational resources. 
 These genes can then be evaluted in wet-lab or by re-running computationally expensive annotation pipelines such as EGAPX.
 
 
@@ -112,6 +112,7 @@ python GenoMiss.py \
 | `-lo`, `--longest_only` | False | Selects whether all isoforms will be fused to neighboring proteins. If set to True, only the longest isoform is considered, which considerably shortens the running time of the algorithm. |
 | `-n`, `--organism_name` | None | Used to manually provide the name of the organism if it's not detectable in the .GFF file |
 | `-d`, `--taxon-id` | None | Taxon ID of the organism. Used to filter self-hits during DIAMOND alignment |
+| `--min-score` | 80 | Minimum composite score (0-100) for a fused hit to be reported in the final outputs. Use a lower value (e.g. `--min-score 50`) to also generate lower-scoring hits |
 
 ## Output Files
 
@@ -122,10 +123,9 @@ The tool generates multiple output files in the specified output directory:
 | File | Format | Description |
 |------|--------|-------------|
 | `misannotation_results.xlsx` | Excel | Multi-sheet workbook with formatted results, including Top Hits, All Fused Hits, Control Hits, and Scoring Methodology |
-| `fused_hits.csv` | CSV | All fused gene hits sorted by composite score with comprehensive metadata |
-| `high_confidence_hits.csv` | CSV | Subset of fused hits with composite score ≥ 70 |
+| `fused_hits.csv` | CSV | Fused gene hits with composite score ≥ `--min-score` (default 80), sorted by composite score with comprehensive metadata |
 | `control_hits.csv` | CSV | Alignment results for individual unfused gene parts |
-| `fused_hits.tsv` | TSV | Tab-separated version of all fused hits |
+| `fused_hits.tsv` | TSV | Tab-separated version of `fused_hits.csv` |
 | `control_hits.tsv` | TSV | Tab-separated version of control hits |
 
 ### Intermediate Files
@@ -150,9 +150,10 @@ The tool uses a composite scoring system (0-100 scale) that combines five compon
 
 ### Score Interpretation
 
-- **High Confidence (≥70)**: Strong evidence of misannotation; multiple species show "fused" versions of this gene
-- **Medium Confidence (40-69)**: Moderate evidence; may only be present in a small number of species or lacking alignment quality
-- **Low Confidence (<40)**: Weak evidence; may represent false positives or edge cases
+- **Very High Confidence (≥90)**: Very strong evidence of misannotation; several of the reference species show "fused" versions of this gene with very similar sequences.
+- **High Confidence (85-90)**: Strong evidence of misannotation, but may reflect lower alignment scores or a smaller number of species matching the fused protein.
+- **Medium Confidence (80-84)**: Genes in this range lack strong evidence across the tested species but still have good alignments to a few examples. May represent an order-specific variant. Further testing recommended.
+- **Low Confidence (≤79)**: Low-quality alignment, little evidence in other species, or representative of a noisy, repetitive protein sequence. Normally filtered in the analysis, change --min-score to recover these proteins. 
 
 ## How It Works
 
@@ -164,6 +165,7 @@ The tool uses a composite scoring system (0-100 scale) that combines five compon
 2. **Fusion Generation**
    - Traverse genome graph for each chromosome and strand
    - Create all possible isoform combinations between adjacent genes
+   - Join each pair in strand-aware transcription order (5' to 3')
    - Store metadata (gene IDs, product IDs, sequence lengths)
 
 3. **DIAMOND Alignment**
@@ -175,6 +177,7 @@ The tool uses a composite scoring system (0-100 scale) that combines five compon
    - Calculate composite scores for all fused hits
    - Compute intron lengths from GFF coordinates
    - Count unique organisms hits per fused gene
+   - Keep fused hits with a composite score ≥ `--min-score` (default 80)
 
 5. **Output Generation**
    - Generate summary statistics
