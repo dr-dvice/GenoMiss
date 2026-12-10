@@ -456,6 +456,9 @@ def build_genomemap(organismName, proteomeFile, gffFile, minGenePerX):
         first_node_per_strand = {"+": True, "-": True}  # Track first node for each strand separately
         open_genes = {"+": [], "-": []}
         nodeList = {"+": [], "-": []}
+        node_by_id = {}    # GFF gene ID -> GeneNode
+        parent_of = {}     # feature ID -> Parent ID (e.g. mRNA -> gene)
+        cds_links = {}     # (CDS Parent ID, protein ID) -> None; insertion-ordered so isoform ties resolve deterministically
 
         for line in gff:
             if line.startswith('#'):
@@ -491,22 +494,35 @@ def build_genomemap(organismName, proteomeFile, gffFile, minGenePerX):
                     curNode = process_nextgene(theMap, nodeList[strand], open_genes, first_node_per_strand[strand], fields)
                     bisect.insort(nodeList[strand], curNode, key=lambda x: x.end_coord)
                     first_node_per_strand[strand] = False  # Mark that we've seen the first node for this strand
+                    node_by_id[attr_dict.get('ID')] = curNode
                 else:
                     # Skip genes not in INCLUDED_GENE_TYPES (tRNA, lncRNA, miRNA, etc.)
                     curNode = None
 
-            if feature_type == 'CDS':
-                # Only add CDS if curNode points to a valid gene (one that passed the gene_biotype filter)
-                if curNode is not None:
-                    attributes = fields[8]
-                    attr_dict = {}
-                    for attr in attributes.strip().split(';'):
-                        if '=' in attr:
-                            key, value = attr.split('=', 1)
-                            attr_dict[key] = value
-                    protein_id = attr_dict.get('Name')
-                    if protein_id and protein_id in proteins:
+            elif feature_type == 'CDS':
+                attr_dict = dict(a.split('=', 1) for a in fields[8].strip().split(';') if '=' in a)
+                protein_id = attr_dict.get('Name')
+                if protein_id and protein_id in proteins:
+                    if 'Parent' in attr_dict:
+                        cds_links[(attr_dict['Parent'], protein_id)] = None
+                    elif curNode is not None:
+                        # No Parent attribute: assign to the most recent protein-coding gene
                         curNode.add_protein_isoform(protein_id, proteins[protein_id])
+
+            else:
+                attr_dict = dict(a.split('=', 1) for a in fields[8].strip().split(';') if '=' in a)
+                if 'ID' in attr_dict and 'Parent' in attr_dict:
+                    parent_of[attr_dict['ID']] = attr_dict['Parent']
+
+    # Assign each protein to the gene its CDS descends from (CDS -> mRNA -> gene), independent of GFF line order.
+    # CDS whose gene is not a node (non-coding, or on a filtered contig) are skipped.
+    for parent, protein_id in cds_links:
+        hops = 0
+        while parent is not None and parent not in node_by_id and hops < 10:
+            parent = parent_of.get(parent)
+            hops += 1
+        if parent in node_by_id:
+            node_by_id[parent].add_protein_isoform(protein_id, proteins[protein_id])
 
     return theMap
 
