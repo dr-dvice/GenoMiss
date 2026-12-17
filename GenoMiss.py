@@ -114,36 +114,43 @@ def chromosome_processor_fused_allisoforms(chrom, strand, headNode: GenomeMap.Ge
                 if edge in visited_edges:
                     continue
                 visited_edges.add(edge)
-                
+
+                # Graph edges run left->right in genomic coordinates; on the minus strand the right gene is 5'.
+                # Order the pair 5'->3' so the fused protein reads N->C and gene_1_len marks the junction.
+                if strand == "-":
+                    upNode, downNode = neighbor, currentNode
+                else:
+                    upNode, downNode = currentNode, neighbor
+
                 # Handling of longest isoform mode
                 if longest_only:
-                    current_node_isoforms = currentNode.get_longest_isoform()
-                    neighor_node_isoforms = neighbor.get_longest_isoform()
+                    up_node_isoforms = upNode.get_longest_isoform()
+                    down_node_isoforms = downNode.get_longest_isoform()
                 else:
-                    current_node_isoforms = currentNode.protein_isoforms.items()
-                    neighor_node_isoforms = neighbor.protein_isoforms.items()
+                    up_node_isoforms = upNode.protein_isoforms.items()
+                    down_node_isoforms = downNode.protein_isoforms.items()
 
                 # Create all possible isoform combinations (Cartesian product)
-                for isoformID1, isoformAA1 in current_node_isoforms:
-                    for isoformID2, isoformAA2 in neighor_node_isoforms:
+                for isoformID1, isoformAA1 in up_node_isoforms:
+                    for isoformID2, isoformAA2 in down_node_isoforms:
                         # Fuse IDs with underscore
                         fusedID = f"{isoformID1}_{isoformID2}"
                         # Concatenate protein sequences
                         fusedSequence = isoformAA1 + isoformAA2
                         # Concatenate descriptions (or use None if either is missing)
                         fusedDescription = None
-                        if currentNode.description and neighbor.description:
-                            fusedDescription = f"{currentNode.description} + {neighbor.description}"
+                        if upNode.description and downNode.description:
+                            fusedDescription = f"{upNode.description} + {downNode.description}"
 
                         # Store metadata
                         fused_metadata.append({
                             "fused_protein": fusedID,
                             "fused_product": fusedDescription if fusedDescription else f"{isoformID1} + {isoformID2}",
                             "fused_gene_len": len(fusedSequence),
-                            "gene_1": currentNode.gene_id,
+                            "gene_1": upNode.gene_id,
                             "product_1": isoformID1,
                             "gene_1_len": len(isoformAA1),
-                            "gene_2": neighbor.gene_id,
+                            "gene_2": downNode.gene_id,
                             "product_2": isoformID2,
                             "gene_2_len": len(isoformAA2)
                         })
@@ -449,6 +456,9 @@ def build_genomemap(organismName, proteomeFile, gffFile, minGenePerX):
         first_node_per_strand = {"+": True, "-": True}  # Track first node for each strand separately
         open_genes = {"+": [], "-": []}
         nodeList = {"+": [], "-": []}
+        node_by_id = {}    # GFF gene ID -> GeneNode
+        parent_of = {}     # feature ID -> Parent ID (e.g. mRNA -> gene)
+        cds_links = {}     # (CDS Parent ID, protein ID) -> None; insertion-ordered so isoform ties resolve deterministically
 
         for line in gff:
             if line.startswith('#'):
@@ -484,22 +494,35 @@ def build_genomemap(organismName, proteomeFile, gffFile, minGenePerX):
                     curNode = process_nextgene(theMap, nodeList[strand], open_genes, first_node_per_strand[strand], fields)
                     bisect.insort(nodeList[strand], curNode, key=lambda x: x.end_coord)
                     first_node_per_strand[strand] = False  # Mark that we've seen the first node for this strand
+                    node_by_id[attr_dict.get('ID')] = curNode
                 else:
                     # Skip genes not in INCLUDED_GENE_TYPES (tRNA, lncRNA, miRNA, etc.)
                     curNode = None
 
-            if feature_type == 'CDS':
-                # Only add CDS if curNode points to a valid gene (one that passed the gene_biotype filter)
-                if curNode is not None:
-                    attributes = fields[8]
-                    attr_dict = {}
-                    for attr in attributes.strip().split(';'):
-                        if '=' in attr:
-                            key, value = attr.split('=', 1)
-                            attr_dict[key] = value
-                    protein_id = attr_dict.get('Name')
-                    if protein_id and protein_id in proteins:
+            elif feature_type == 'CDS':
+                attr_dict = dict(a.split('=', 1) for a in fields[8].strip().split(';') if '=' in a)
+                protein_id = attr_dict.get('Name')
+                if protein_id and protein_id in proteins:
+                    if 'Parent' in attr_dict:
+                        cds_links[(attr_dict['Parent'], protein_id)] = None
+                    elif curNode is not None:
+                        # No Parent attribute: assign to the most recent protein-coding gene
                         curNode.add_protein_isoform(protein_id, proteins[protein_id])
+
+            else:
+                attr_dict = dict(a.split('=', 1) for a in fields[8].strip().split(';') if '=' in a)
+                if 'ID' in attr_dict and 'Parent' in attr_dict:
+                    parent_of[attr_dict['ID']] = attr_dict['Parent']
+
+    # Assign each protein to the gene its CDS descends from (CDS -> mRNA -> gene), independent of GFF line order.
+    # CDS whose gene is not a node (non-coding, or on a filtered contig) are skipped.
+    for parent, protein_id in cds_links:
+        hops = 0
+        while parent is not None and parent not in node_by_id and hops < 10:
+            parent = parent_of.get(parent)
+            hops += 1
+        if parent in node_by_id:
+            node_by_id[parent].add_protein_isoform(protein_id, proteins[protein_id])
 
     return theMap
 
@@ -586,9 +609,8 @@ def calculate_intron_lengths(df_fused, gff_file):
             if chrom1 == chrom2 and strand1 == strand2:
                 # Intron length is the gap between genes
                 # For + strand: gap = start2 - end1 - 1
-                # For - strand: gap = start1 - end2 - 1 (but genes are stored in opposite order)
-                # Since our algorithm processes genes in genomic order, we can use:
-                gap = start2 - end1 - 1
+                # For - strand: gap = start1 - end2 - 1 (gene_1 is the 5' gene, i.e. the right-hand one)
+                gap = (start1 - end2 - 1) if strand1 == "-" else (start2 - end1 - 1)
 
                 # Gap can be negative if genes overlap (which is valid in the graph)
                 # Set overlapping genes to have 0 intron length
@@ -840,6 +862,10 @@ if __name__ == "__main__":
                         help="Taxon ID of the organism. Use to filter self-hits during DIAMOND",
                         type=str,
                         default=None)
+    parser.add_argument('--min-score',
+                        help="Minimum composite score (0-100) for a fused hit to be reported in the final outputs. Default: 80",
+                        type=float,
+                        default=80)
 
     args = parser.parse_args()
 
@@ -976,6 +1002,8 @@ if __name__ == "__main__":
         highest_composite_score = fused_hits_scored.groupby("fused_protein")["composite_score"].idxmax()
         fused_hits_scored_filtered = fused_hits_scored.loc[highest_composite_score].reset_index(drop=True)
         fused_hits_scored_filtered = fused_hits_scored_filtered.sort_values(by="composite_score", ascending=False).reset_index(drop=True)
+        fused_hits_scored_filtered = fused_hits_scored_filtered[fused_hits_scored_filtered["composite_score"] >= args.min_score].reset_index(drop=True)
+        print(f"{len(fused_hits_scored_filtered)} fused hits with composite score >= {args.min_score}")
 
         # Generate all output formats (CSV, TSV, Excel)
         print("Generating output files...")
