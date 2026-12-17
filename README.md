@@ -39,13 +39,13 @@ These genes can then be evaluted in wet-lab or by re-running computationally exp
 
 1. **Proteome file** (`.faa`) - FASTA file containing all protein sequences for the organism
 2. **Genome annotation** (`.gff`) - GFF3 format annotation file (RefSeq recommended)
-3. **Reference database** (`.dmnd`) - Pre-built DIAMOND database of reference proteins. It is recommendeded to use a proteome containing organisms from the same class as the species of interest (ergo, Insecta for _Drosophila_ and Mammalia for _Mouse_). Be sure to build the database with taxonomic information, or the program will not be able to filter self-hits properly.
+3. **Reference database** (`.dmnd`) - Pre-built DIAMOND database of reference proteins. It is recommendeded to use a proteome containing organisms from the same class as the species of interest (ergo, Insecta for _Drosophila_ and Mammalia for _Mouse_). Be sure to build the database with taxonomic information, or the program will not be able to filter self-hits properly. For convenience, we uploaded the Insecta database that we generated for our paper: https://doi.org/10.5281/zenodo.22131538 . This diamond database can be used to check for misannotations in other Insecta genomes.
 
 ## Installation
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/txdylan27/GenoMiss.git
+git clone https://github.com/dr-dvice/GenoMiss.git
 cd GenoMiss
 ```
 
@@ -83,7 +83,7 @@ python GenoMiss.py \
 python GenoMiss.py \
   -p apis_mellifera_protein.faa \
   -a apis_mellifera_annotation.gff \
-  -db insecta_refseq_protein_db.dmnd \
+  -db insecta_refseq_wtaxid_2025.dmnd \
   -o honeybee_results \
   -t 16 \
   -ds very-sensitive \
@@ -144,7 +144,7 @@ The tool uses a composite scoring system (0-100 scale) that combines five compon
 |-----------|--------|-------------|
 | **Query Coverage** | 50% | Percentage of the fused protein sequence covered by the alignment |
 | **Bit Score Improvement** | 15% | Relative improvement of fused protein bit score compared to individual gene part bit scores |
-| **Organism Count** | 10% | Number of different organisms with hits to the fused gene |
+| **Organism Count** | 10% | Number of different organisms with hits to the fused gene, relative to the max amount possible in the provided proteome database |
 | **Percent Identity** | 20% | Percentage of identical Amino Acids between the fused protein and the aligned subject |
 | **E-value** | 5% | Statistical significance of the alignment (lower e-values increase confidence) |
 
